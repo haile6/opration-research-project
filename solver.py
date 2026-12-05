@@ -50,7 +50,7 @@ DEFAULT_EEP_DATASET: Dict[str, Any] = {
         "crew_hourly_wage_etb": 400.0,
         "grid_downtime_penalty_etb_per_hr": 2000.0,
         "min_allowable_servers": 3,
-        "max_servers_evaluate": 8,
+        "max_servers_evaluate": 7,
     },
     # Chapter 5: Game Theory (Peak-Load Pricing Competition)
     "game_theory_parameters": {
@@ -222,6 +222,43 @@ def solve_transportation(tp_params: Dict[str, Any]) -> Dict[str, Any]:
                     }
                 )
 
+    # Heuristic baselines: North-West Corner & Least-Cost
+    def _northwest_corner(sup: np.ndarray, dem: np.ndarray, costs: np.ndarray) -> float:
+        s_rem, d_rem = sup.copy(), dem.copy()
+        i = j = 0
+        total = 0.0
+        while i < len(s_rem) and j < len(d_rem):
+            qty = min(s_rem[i], d_rem[j])
+            total += qty * costs[i, j]
+            s_rem[i] -= qty
+            d_rem[j] -= qty
+            if s_rem[i] <= 1e-9:
+                i += 1
+            else:
+                j += 1
+        return round(float(total), 4)
+
+    def _least_cost(sup: np.ndarray, dem: np.ndarray, costs: np.ndarray) -> float:
+        s_rem, d_rem = sup.copy(), dem.copy()
+        total = 0.0
+        cells = sorted(
+            ((costs[i, j], i, j) for i in range(len(sup)) for j in range(len(dem))),
+            key=lambda x: x[0],
+        )
+        for c_ij, i, j in cells:
+            if s_rem[i] > 1e-9 and d_rem[j] > 1e-9:
+                qty = min(s_rem[i], d_rem[j])
+                total += qty * c_ij
+                s_rem[i] -= qty
+                d_rem[j] -= qty
+        return round(float(total), 4)
+
+    methods_comparison = [
+        {"method": "North-West Corner", "total_cost_etb": _northwest_corner(supply, demand, cost_matrix)},
+        {"method": "Least-Cost", "total_cost_etb": _least_cost(supply, demand, cost_matrix)},
+        {"method": "Exact LP (HiGHS)", "total_cost_etb": round(total_cost, 4)},
+    ]
+
     return {
         "sources": sources,
         "destinations": destinations,
@@ -231,6 +268,7 @@ def solve_transportation(tp_params: Dict[str, Any]) -> Dict[str, Any]:
         "unit_cost_matrix": cost_matrix.tolist(),
         "allocation_matrix": [[round(float(val), 4) for val in row] for row in alloc],
         "active_routes": routes,
+        "methods_comparison": methods_comparison,
         "min_total_transmission_cost_etb": round(total_cost, 4),
     }
 
@@ -253,7 +291,7 @@ def _erlang_c_metrics(lam: float, mu: float, s: int, wage: float, penalty: float
     ws = wq + (1.0 / mu)
 
     crew_cost = s * wage
-    downtime_cost = ls * penalty
+    downtime_cost = lq * penalty
     total_hourly_cost = crew_cost + downtime_cost
 
     return {
@@ -485,12 +523,16 @@ def solve_kkt_nonlinear(kkt_params: Dict[str, Any]) -> Dict[str, Any]:
         "target_dispatch": {
             "g1_mwh": target_g1,
             "g2_mwh": target_g2,
+            "g1_cost_etb": round(0.12 * target_g1**2 + 80.0 * target_g1, 2),
+            "g2_cost_etb": round(0.08 * target_g2**2 + 115.0 * target_g2, 2),
             "fuel_cost_etb": round(target_cost, 2),
             "emissions": round(target_emis, 4),
         },
         "optimal_dispatch": {
             "g1_mwh": round(float(opt_p[0]), 4),
             "g2_mwh": round(float(opt_p[1]), 4),
+            "g1_cost_etb": round(0.12 * float(opt_p[0])**2 + 80.0 * float(opt_p[0]), 2),
+            "g2_cost_etb": round(0.08 * float(opt_p[1])**2 + 115.0 * float(opt_p[1]), 2),
             "fuel_cost_etb": round(opt_cost, 2),
             "emissions": round(opt_emis, 4),
             "cost_savings_vs_target_etb": round(target_cost - opt_cost, 2),

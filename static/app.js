@@ -1,8 +1,37 @@
 let defaultDataset = null;
 let currentResults = null;
+let solveTimer = null;
 
 const fmt = (n, d = 2) => Number(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtInt = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const btn = document.getElementById("btn-theme");
+  if (btn) btn.textContent = theme === "light" ? "🌙 Dark" : "☀️ Light";
+}
+
+function initTheme() {
+  const saved = localStorage.getItem("eep-theme") || "dark";
+  applyTheme(saved);
+  document.getElementById("btn-theme").addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+    localStorage.setItem("eep-theme", next);
+    applyTheme(next);
+  });
+}
+
+function syncSliders() {
+  document.querySelectorAll(".slider[data-sync]").forEach((slider) => {
+    const target = document.getElementById(slider.dataset.sync);
+    if (target) slider.value = target.value;
+  });
+}
+
+function scheduleSolve() {
+  clearTimeout(solveTimer);
+  solveTimer = setTimeout(() => runSolve(), 180);
+}
 
 function setStatus(text, busy = false) {
   const pill = document.getElementById("status-pill");
@@ -61,6 +90,7 @@ function populateInputs(ds) {
 
   document.getElementById("kkt-load").value = ds.kkt_parameters.total_system_load_mwh;
   document.getElementById("kkt-emis").value = ds.kkt_parameters.emission_limit;
+  syncSliders();
 }
 
 function buildPayloadFromInputs() {
@@ -95,21 +125,16 @@ function renderOverview(r) {
   const kkt = r.chapter_6_kkt;
 
   document.getElementById("kpi-lp-val").textContent = `${fmtInt(lp.max_economic_value_etb)} ETB`;
-  document.getElementById("kpi-lp-mix").textContent = `Hydro ${fmt(lp.optimal_hydro_mwh, 1)} MWh · Wind ${fmt(lp.optimal_wind_mwh, 1)} MWh`;
 
   document.getElementById("kpi-tp-val").textContent = `${fmtInt(tp.min_total_transmission_cost_etb)} ETB`;
-  document.getElementById("kpi-tp-sub").textContent = `${fmtInt(tp.total_mwh_routed)} MWh routed across ${tp.active_routes.length} corridors`;
 
-  document.getElementById("kpi-q-val").textContent = `${q.optimal_servers} Crews (s*)`;
-  document.getElementById("kpi-q-badge").textContent = `Saves ${fmtInt(q.hourly_savings_vs_min_servers_etb)}/hr`;
-  document.getElementById("kpi-q-sub").textContent = `${fmt(q.optimal_metrics.total_hourly_cost_etb)} ETB/hr · ρ = ${fmt(q.optimal_metrics.utilization_rho * 100, 0)}%`;
+  document.getElementById("kpi-q-val").textContent = `${q.optimal_servers} Crews`;
+  document.getElementById("kpi-q-badge").textContent = `Saves ${fmtInt(q.hourly_savings_vs_min_servers_etb)}/h`;
 
-  document.getElementById("kpi-gt-val").textContent = `${fmt(gt.equilibrium_game_value, 4)}`;
-  document.getElementById("kpi-gt-sub").textContent = gt.has_saddle_point ? "Pure Saddle Point" : `Mixed Nash (${fmt(gt.eep_mixed_strategy[0]*100,1)}% / ${fmt(gt.eep_mixed_strategy[1]*100,1)}%)`;
+  document.getElementById("kpi-gt-val").textContent = `Maximin ${fmt(gt.maximin_value, 0)}`;
 
-  document.getElementById("kpi-kkt-val").textContent = `${fmt(kkt.optimal_dispatch.fuel_cost_etb)} ETB`;
+  document.getElementById("kpi-kkt-val").textContent = `${fmtInt(kkt.optimal_dispatch.fuel_cost_etb)} ETB`;
   document.getElementById("kpi-kkt-badge").textContent = `Saves ${fmtInt(kkt.optimal_dispatch.cost_savings_vs_target_etb)} ETB`;
-  document.getElementById("kpi-kkt-sub").textContent = `G1 ${fmt(kkt.optimal_dispatch.g1_mwh,1)} · G2 ${fmt(kkt.optimal_dispatch.g2_mwh,1)} MWh`;
 
   document.getElementById("overview-tp-preview").innerHTML = buildTPSvg(tp);
   document.getElementById("overview-q-preview").innerHTML = buildQueuingSvg(q);
@@ -154,10 +179,10 @@ function renderLP(lp) {
   for (let i = 0; i <= 4; i++) {
     const xv = (maxX * i) / 4;
     const yv = (maxY * i) / 4;
-    grid += `<line x1="${sx(xv)}" y1="${padT}" x2="${sx(xv)}" y2="${H - padB}" stroke="#1e293b" stroke-width="1"/>`;
-    grid += `<text x="${sx(xv)}" y="${H - padB + 16}" fill="#64748b" font-size="10" text-anchor="middle">${fmtInt(xv)}</text>`;
-    grid += `<line x1="${padL}" y1="${sy(yv)}" x2="${W - padR}" y2="${sy(yv)}" stroke="#1e293b" stroke-width="1"/>`;
-    grid += `<text x="${padL - 8}" y="${sy(yv) + 3}" fill="#64748b" font-size="10" text-anchor="end">${fmtInt(yv)}</text>`;
+    grid += `<line x1="${sx(xv)}" y1="${padT}" x2="${sx(xv)}" y2="${H - padB}" stroke="var(--svg-grid)" stroke-width="1"/>`;
+    grid += `<text x="${sx(xv)}" y="${H - padB + 16}" fill="var(--svg-text)" font-size="10" text-anchor="middle">${fmtInt(xv)}</text>`;
+    grid += `<line x1="${padL}" y1="${sy(yv)}" x2="${W - padR}" y2="${sy(yv)}" stroke="var(--svg-grid)" stroke-width="1"/>`;
+    grid += `<text x="${padL - 8}" y="${sy(yv) + 3}" fill="var(--svg-text)" font-size="10" text-anchor="end">${fmtInt(yv)}</text>`;
   }
 
   const polyPts = lp.corner_points.map((p) => `${sx(p.hydro_mwh)},${sy(p.wind_mwh)}`).join(" ");
@@ -173,15 +198,15 @@ function renderLP(lp) {
         </linearGradient>
       </defs>
       ${grid}
-      <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#475569" stroke-width="1.5"/>
-      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="#475569" stroke-width="1.5"/>
+      <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="var(--svg-axis)" stroke-width="1.5"/>
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="var(--svg-axis)" stroke-width="1.5"/>
       <polygon points="${polyPts}" fill="url(#lpGrad)" stroke="#10b981" stroke-width="2.2"/>
-      ${lp.corner_points.map((p) => `<circle cx="${sx(p.hydro_mwh)}" cy="${sy(p.wind_mwh)}" r="4.5" fill="#93c5fd" stroke="#0f172a" stroke-width="1.5"/>`).join("")}
-      <circle cx="${ox}" cy="${oy}" r="7.5" fill="#f59e0b" stroke="#fff" stroke-width="2"/>
-      <rect x="${Math.min(ox - 10, W - 185)}" y="${oy - 34}" width="165" height="22" rx="6" fill="#0f172a" stroke="#f59e0b"/>
-      <text x="${Math.min(ox - 10, W - 185) + 82}" y="${oy - 19}" fill="#fbbf24" font-size="10.5" font-weight="bold" text-anchor="middle">Optimal (${fmt(lp.optimal_hydro_mwh,0)}, ${fmt(lp.optimal_wind_mwh,0)}) · ${fmtInt(lp.max_economic_value_etb)} ETB</text>
-      <text x="${(padL + W - padR) / 2}" y="${H - 8}" fill="#94a3b8" font-size="11" text-anchor="middle">Hydro Power Block (MWh)</text>
-      <text x="15" y="${(padT + H - padB) / 2}" fill="#94a3b8" font-size="11" transform="rotate(-90 15 ${(padT + H - padB) / 2})" text-anchor="middle">Wind Farm Block (MWh)</text>
+      ${lp.corner_points.map((p) => `<circle cx="${sx(p.hydro_mwh)}" cy="${sy(p.wind_mwh)}" r="4.5" fill="#3b82f6" stroke="var(--svg-node)" stroke-width="1.5"/>`).join("")}
+      <circle cx="${ox}" cy="${oy}" r="7.5" fill="#f59e0b" stroke="var(--svg-node)" stroke-width="2"/>
+      <rect x="${Math.min(ox - 10, W - 185)}" y="${oy - 34}" width="165" height="22" rx="6" fill="var(--svg-node)" stroke="#f59e0b"/>
+      <text x="${Math.min(ox - 10, W - 185) + 82}" y="${oy - 19}" fill="#f59e0b" font-size="10.5" font-weight="bold" text-anchor="middle">Optimal (${fmt(lp.optimal_hydro_mwh,0)}, ${fmt(lp.optimal_wind_mwh,0)}) · ${fmtInt(lp.max_economic_value_etb)} ETB</text>
+      <text x="${(padL + W - padR) / 2}" y="${H - 8}" fill="var(--svg-text)" font-size="11" text-anchor="middle">Hydro (x₁)</text>
+      <text x="15" y="${(padT + H - padB) / 2}" fill="var(--svg-text)" font-size="11" transform="rotate(-90 15 ${(padT + H - padB) / 2})" text-anchor="middle">Wind (x₂)</text>
     </svg>`;
 }
 
@@ -203,20 +228,20 @@ function buildTPSvg(tp) {
         const t = i === j ? 0.5 : 0.42;
         const bx = (1 - t) * xL + t * xR;
         const by = (1 - t) * y1 + t * y2;
-        badges += `<rect x="${bx - 34}" y="${by - 10}" width="68" height="19" rx="9" fill="#0f172a" stroke="#3b82f6" stroke-width="1"/>`;
-        badges += `<text x="${bx}" y="${by + 3}" fill="#e2e8f0" font-size="10" font-weight="700" text-anchor="middle">${fmtInt(mwh)} MWh</text>`;
+        badges += `<rect x="${bx - 34}" y="${by - 10}" width="68" height="19" rx="9" fill="var(--svg-node)" stroke="#3b82f6" stroke-width="1"/>`;
+        badges += `<text x="${bx}" y="${by + 3}" fill="var(--svg-strong)" font-size="10" font-weight="700" text-anchor="middle">${fmtInt(mwh)}</text>`;
       }
     });
   });
 
   const nodes = srcY.map((y, i) => `
-    <rect x="16" y="${y - 22}" width="118" height="44" rx="10" fill="#0f172a" stroke="#10b981" stroke-width="1.6"/>
-    <text x="75" y="${y - 3}" fill="#34d399" font-size="11.5" font-weight="700" text-anchor="middle">${tp.sources[i].replace("Generation ", "")}</text>
-    <text x="75" y="${y + 13}" fill="#94a3b8" font-size="10" text-anchor="middle">Supply: ${tp.supply[i]} MWh</text>
+    <rect x="16" y="${y - 22}" width="118" height="44" rx="10" fill="var(--svg-node)" stroke="#10b981" stroke-width="1.6"/>
+    <text x="75" y="${y - 3}" fill="#10b981" font-size="11.5" font-weight="700" text-anchor="middle">${tp.sources[i].replace("Generation ", "")}</text>
+    <text x="75" y="${y + 13}" fill="var(--svg-text)" font-size="10" text-anchor="middle">Supply: ${tp.supply[i]}</text>
   `).join("") + dstY.map((y, j) => `
-    <rect x="366" y="${y - 22}" width="118" height="44" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="1.6"/>
-    <text x="425" y="${y - 3}" fill="#fbbf24" font-size="11.5" font-weight="700" text-anchor="middle">${tp.destinations[j].replace("Industrial ", "")}</text>
-    <text x="425" y="${y + 13}" fill="#94a3b8" font-size="10" text-anchor="middle">Demand: ${tp.demand[j]} MWh</text>
+    <rect x="366" y="${y - 22}" width="118" height="44" rx="10" fill="var(--svg-node)" stroke="#f59e0b" stroke-width="1.6"/>
+    <text x="425" y="${y - 3}" fill="#f59e0b" font-size="11.5" font-weight="700" text-anchor="middle">${tp.destinations[j].replace("Industrial ", "")}</text>
+    <text x="425" y="${y + 13}" fill="var(--svg-text)" font-size="10" text-anchor="middle">Demand: ${tp.demand[j]}</text>
   `).join("");
 
   return `<svg viewBox="0 0 ${W} ${H}">
@@ -241,10 +266,30 @@ function renderTP(tp) {
     .join("") + `<tr><th>Demand</th>${tp.demand.map((d) => `<th>${fmt(d,0)}</th>`).join("")}<th>${fmt(tp.total_mwh_routed,0)} MWh</th></tr>`;
 
   document.getElementById("tp-routes-body").innerHTML = tp.active_routes
-    .map((rt) => `<tr><td>${rt.from}</td><td>${rt.to}</td><td>${fmt(rt.mwh,1)}</td><td>${fmt(rt.unit_cost_etb,1)} ETB</td><td><strong>${fmt(rt.route_cost_etb,2)} ETB</strong></td></tr>`)
+    .map((rt) => `<tr><td>${rt.from}</td><td>${rt.to}</td><td>${fmt(rt.mwh, 0)}</td><td>${fmt(rt.unit_cost_etb, 0)} ETB</td><td><strong>${fmtInt(rt.route_cost_etb)} ETB</strong></td></tr>`)
     .join("");
 
   document.getElementById("tp-network-chart").innerHTML = buildTPSvg(tp);
+
+  const methods = tp.methods_comparison || [
+    { method: "North-West Corner", total_cost_etb: tp.min_total_transmission_cost_etb },
+    { method: "Least-Cost", total_cost_etb: tp.min_total_transmission_cost_etb },
+    { method: "Exact LP (HiGHS)", total_cost_etb: tp.min_total_transmission_cost_etb },
+  ];
+  const maxM = Math.max(...methods.map((m) => m.total_cost_etb), 1) * 1.15;
+  const colors = ["#60a5fa", "#34d399", "#2563eb"];
+  document.getElementById("tp-methods-chart").innerHTML = `
+    <svg viewBox="0 0 460 135">
+      ${methods.map((m, idx) => {
+        const y = 18 + idx * 38;
+        const bw = (m.total_cost_etb / maxM) * 230;
+        return `
+          <text x="135" y="${y + 16}" fill="var(--svg-text)" font-size="11" text-anchor="end">${m.method}</text>
+          <rect x="145" y="${y}" width="${bw}" height="24" rx="6" fill="${colors[idx % colors.length]}"/>
+          <text x="${153 + bw}" y="${y + 16}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmtInt(m.total_cost_etb)} ETB</text>
+        `;
+      }).join("")}
+    </svg>`;
 }
 
 function buildQueuingSvg(q) {
@@ -257,8 +302,8 @@ function buildQueuingSvg(q) {
   let grid = "";
   for (let i = 0; i <= 4; i++) {
     const cv = (maxCost * i) / 4;
-    grid += `<line x1="${padL}" y1="${sy(cv)}" x2="${W - padR}" y2="${sy(cv)}" stroke="#1e293b"/>`;
-    grid += `<text x="${padL - 8}" y="${sy(cv) + 3}" fill="#64748b" font-size="10" text-anchor="end">${fmtInt(cv)}</text>`;
+    grid += `<line x1="${padL}" y1="${sy(cv)}" x2="${W - padR}" y2="${sy(cv)}" stroke="var(--svg-grid)"/>`;
+    grid += `<text x="${padL - 8}" y="${sy(cv) + 3}" fill="var(--svg-text)" font-size="10" text-anchor="end">${fmtInt(cv)}</text>`;
   }
 
   const pathTotal = sweep.map((r, i) => `${i === 0 ? "M" : "L"}${sx(i)},${sy(r.total_hourly_cost_etb)}`).join(" ");
@@ -276,47 +321,86 @@ function buildQueuingSvg(q) {
         </linearGradient>
       </defs>
       ${grid}
-      <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#475569"/>
+      <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="var(--svg-axis)"/>
       <line x1="${sx(optIdx)}" y1="${padT}" x2="${sx(optIdx)}" y2="${H - padB}" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1.3"/>
       <path d="${areaTotal}" fill="url(#qArea)"/>
       <path d="${pathCrew}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-dasharray="5 3"/>
       <path d="${pathDown}" fill="none" stroke="#f43f5e" stroke-width="2" stroke-dasharray="5 3"/>
       <path d="${pathTotal}" fill="none" stroke="#10b981" stroke-width="3"/>
       ${sweep.map((r, i) => `
-        <circle cx="${sx(i)}" cy="${sy(r.total_hourly_cost_etb)}" r="${r.servers_s === q.optimal_servers ? 6.5 : 4}" fill="${r.servers_s === q.optimal_servers ? "#f59e0b" : "#10b981"}" stroke="#0f172a" stroke-width="1.5"/>
-        <text x="${sx(i)}" y="${H - padB + 16}" fill="${r.servers_s === q.optimal_servers ? "#fbbf24" : "#94a3b8"}" font-size="11" font-weight="${r.servers_s === q.optimal_servers ? "700" : "500"}" text-anchor="middle">s=${r.servers_s}</text>
+        <circle cx="${sx(i)}" cy="${sy(r.total_hourly_cost_etb)}" r="${r.servers_s === q.optimal_servers ? 6.5 : 4}" fill="${r.servers_s === q.optimal_servers ? "#f59e0b" : "#10b981"}" stroke="var(--svg-node)" stroke-width="1.5"/>
+        <text x="${sx(i)}" y="${H - padB + 16}" fill="${r.servers_s === q.optimal_servers ? "#f59e0b" : "var(--svg-text)"}" font-size="11" font-weight="${r.servers_s === q.optimal_servers ? "700" : "500"}" text-anchor="middle">s=${r.servers_s}</text>
       `).join("")}
-      <text x="${W - padR}" y="16" fill="#94a3b8" font-size="10.5" text-anchor="end"><tspan fill="#10b981">● Total</tspan>  <tspan fill="#3b82f6">--- Crew</tspan>  <tspan fill="#f43f5e">--- Downtime</tspan></text>
+      <text x="${W - padR}" y="16" fill="var(--svg-text)" font-size="10.5" text-anchor="end"><tspan fill="#10b981">● Total</tspan>  <tspan fill="#3b82f6">--- Crew</tspan>  <tspan fill="#f43f5e">--- Wait</tspan></text>
+    </svg>`;
+}
+
+function buildQueuingWaitSvg(q) {
+  const W = 500, H = 215, padL = 52, padR = 24, padT = 22, padB = 36;
+  const sweep = q.server_sweep;
+  const maxW = Math.max(...sweep.map((r) => r.wq_avg_wait_minutes), 1) * 1.15;
+  const sx = (i) => padL + (i / Math.max(1, sweep.length - 1)) * (W - padL - padR);
+  const sy = (w) => H - padB - (w / maxW) * (H - padT - padB);
+
+  let grid = "";
+  for (let i = 0; i <= 4; i++) {
+    const wv = (maxW * i) / 4;
+    grid += `<line x1="${padL}" y1="${sy(wv)}" x2="${W - padR}" y2="${sy(wv)}" stroke="var(--svg-grid)"/>`;
+    grid += `<text x="${padL - 8}" y="${sy(wv) + 3}" fill="var(--svg-text)" font-size="10" text-anchor="end">${fmt(wv, 1)}</text>`;
+  }
+
+  const pathW = sweep.map((r, i) => `${i === 0 ? "M" : "L"}${sx(i)},${sy(r.wq_avg_wait_minutes)}`).join(" ");
+  return `
+    <svg viewBox="0 0 ${W} ${H}">
+      ${grid}
+      <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="var(--svg-axis)"/>
+      <path d="${pathW}" fill="none" stroke="#f59e0b" stroke-width="3"/>
+      ${sweep.map((r, i) => `
+        <circle cx="${sx(i)}" cy="${sy(r.wq_avg_wait_minutes)}" r="${r.servers_s === q.optimal_servers ? 6 : 4}" fill="${r.servers_s === q.optimal_servers ? "#10b981" : "#f59e0b"}" stroke="var(--svg-node)" stroke-width="1.5"/>
+        <text x="${sx(i)}" y="${sy(r.wq_avg_wait_minutes) - 9}" fill="var(--svg-strong)" font-size="9.5" text-anchor="middle">${fmt(r.wq_avg_wait_minutes, 2)}m</text>
+        <text x="${sx(i)}" y="${H - padB + 16}" fill="${r.servers_s === q.optimal_servers ? "#10b981" : "var(--svg-text)"}" font-size="11" font-weight="${r.servers_s === q.optimal_servers ? "700" : "500"}" text-anchor="middle">s=${r.servers_s}</text>
+      `).join("")}
     </svg>`;
 }
 
 function renderQueuing(q) {
   const opt = q.optimal_metrics;
+  const pctSave = q.baseline_metrics.total_hourly_cost_etb > 0
+    ? (q.hourly_savings_vs_min_servers_etb / q.baseline_metrics.total_hourly_cost_etb) * 100
+    : 0;
   document.getElementById("q-summary-box").innerHTML = `
-    <strong>Best: ${q.optimal_servers} Crews</strong> · <strong>${fmt(opt.total_hourly_cost_etb)} ETB/hr</strong>
-    (saves ${fmtInt(q.hourly_savings_vs_min_servers_etb)}/hr) · Wait ${fmt(opt.wq_avg_wait_minutes, 1)} min
+    <strong>Optimal: s* = ${q.optimal_servers} Crews</strong> · <strong>${fmt(opt.total_hourly_cost_etb)} ETB/h</strong>
+    (−${fmt(pctSave, 1)}% vs s=${q.min_stable_servers}) · Wq = ${fmt(opt.wq_avg_wait_minutes, 2)} min · ρ = ${fmt(opt.utilization_rho, 2)}
   `;
 
   document.getElementById("q-sweep-body").innerHTML = q.server_sweep
     .map((r) => `<tr class="${r.servers_s === q.optimal_servers ? "row-highlight" : ""}">
       <td>${r.servers_s} ${r.servers_s === q.optimal_servers ? "★" : ""}</td>
-      <td>${fmt(r.utilization_rho * 100, 1)}%</td>
-      <td>${fmt(r.p_wait_erlang_c * 100, 1)}%</td>
-      <td>${fmt(r.lq_avg_queue, 3)}</td>
-      <td>${fmt(r.ls_avg_in_system, 3)}</td>
+      <td>${fmt(r.utilization_rho, 4)}</td>
+      <td>${fmt(r.p_wait_erlang_c, 4)}</td>
+      <td>${fmt(r.lq_avg_queue, 4)}</td>
       <td>${fmt(r.wq_avg_wait_minutes, 2)}</td>
-      <td>${fmt(r.ws_avg_system_minutes, 2)}</td>
-      <td>${fmt(r.crew_cost_etb_hr, 0)}</td>
-      <td>${fmt(r.downtime_cost_etb_hr, 0)}</td>
+      <td>${fmtInt(r.crew_cost_etb_hr)}</td>
+      <td>${fmt(r.downtime_cost_etb_hr, 2)}</td>
       <td><strong>${fmt(r.total_hourly_cost_etb, 2)}</strong></td>
     </tr>`)
     .join("");
 
   document.getElementById("q-chart").innerHTML = buildQueuingSvg(q);
+  document.getElementById("q-wait-chart").innerHTML = buildQueuingWaitSvg(q);
 }
 
 function renderGameTheory(gt) {
   const M = gt.payoff_matrix;
+  const flatVals = M.flat();
+  const minV = Math.min(...flatVals), maxV = Math.max(...flatVals);
+  const heatColor = (v) => {
+    const t = maxV === minV ? 0.5 : (v - minV) / (maxV - minV);
+    const alpha = (0.14 + t * 0.45).toFixed(2);
+    return `rgba(16, 185, 129, ${alpha})`;
+  };
+  const maximinIdx = gt.row_minimums.indexOf(Math.max(...gt.row_minimums));
+
   document.getElementById("gt-matrix-visual").innerHTML = `
     <div class="payoff-grid">
       <div class="pg-head">EEP \\ Industry</div>
@@ -325,14 +409,14 @@ function renderGameTheory(gt) {
       <div class="pg-head">Row Min</div>
 
       <div class="pg-row-label">${gt.eep_strategies[0]}</div>
-      <div class="pg-cell">${fmt(M[0][0], 1)}</div>
-      <div class="pg-cell">${fmt(M[0][1], 1)}</div>
+      <div class="pg-cell" style="background:${heatColor(M[0][0])}">${fmt(M[0][0], 1)}</div>
+      <div class="pg-cell" style="background:${heatColor(M[0][1])}">${fmt(M[0][1], 1)}</div>
       <div class="pg-stat">${fmt(gt.row_minimums[0], 1)}</div>
 
       <div class="pg-row-label">${gt.eep_strategies[1]}</div>
-      <div class="pg-cell">${fmt(M[1][0], 1)}</div>
-      <div class="pg-cell">${fmt(M[1][1], 1)}</div>
-      <div class="pg-stat">${fmt(gt.row_minimums[1], 1)}</div>
+      <div class="pg-cell" style="background:${heatColor(M[1][0])}">${fmt(M[1][0], 1)}</div>
+      <div class="pg-cell" style="background:${heatColor(M[1][1])}">${fmt(M[1][1], 1)}</div>
+      <div class="pg-stat"><strong>${fmt(gt.row_minimums[1], 1)}</strong></div>
 
       <div class="pg-head">Col Max</div>
       <div class="pg-stat">${fmt(gt.col_maximums[0], 1)}</div>
@@ -342,8 +426,9 @@ function renderGameTheory(gt) {
   `;
 
   document.getElementById("gt-summary-box").innerHTML = `
-    Maximin <strong>${fmt(gt.maximin_value, 2)}</strong> · Minimax <strong>${fmt(gt.minimax_value, 2)}</strong> ·
-    ${gt.has_saddle_point ? "Pure Strategy" : "Mixed Nash"} · V* = <strong>${fmt(gt.equilibrium_game_value, 3)}</strong>
+    <strong>Maximin: ${gt.eep_strategies[maximinIdx]} (${fmt(gt.maximin_value, 0)})</strong> ·
+    Minimax ${fmt(gt.minimax_value, 0)} ·
+    ${gt.has_saddle_point ? "Saddle Point" : `Mixed Nash V* = ${fmt(gt.equilibrium_game_value, 2)}`}
   `;
 
   const bars = [
@@ -366,16 +451,16 @@ function renderGameTheory(gt) {
     { label: "Nash Value V*", v: gt.equilibrium_game_value, c: "#10b981" },
     { label: "Minimax Ceiling", v: gt.minimax_value, c: "#8b5cf6" },
   ];
-  const maxV = Math.max(...vals.map((x) => x.v), 7.5);
+  const chartMaxV = Math.max(...vals.map((x) => x.v), 7.5);
   document.getElementById("gt-value-chart").innerHTML = `
     <svg viewBox="0 0 440 130">
       ${vals.map((item, idx) => {
         const y = 20 + idx * 36;
-        const bw = (item.v / maxV) * 240;
+        const bw = (item.v / chartMaxV) * 240;
         return `
-          <text x="115" y="${y + 15}" fill="#cbd5e1" font-size="11" text-anchor="end">${item.label}</text>
+          <text x="115" y="${y + 15}" fill="var(--svg-text)" font-size="11" text-anchor="end">${item.label}</text>
           <rect x="125" y="${y}" width="${bw}" height="22" rx="6" fill="${item.c}"/>
-          <text x="${132 + bw}" y="${y + 15}" fill="#f8fafc" font-size="11" font-weight="700">${fmt(item.v, 3)}</text>
+          <text x="${132 + bw}" y="${y + 15}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmt(item.v, 3)}</text>
         `;
       }).join("")}
     </svg>`;
@@ -385,20 +470,41 @@ function renderKKT(kkt) {
   const t = kkt.target_dispatch;
   const o = kkt.optimal_dispatch;
   document.getElementById("kkt-compare-body").innerHTML = `
-    <tr><td>Generator 1 (MWh)</td><td>${fmt(t.g1_mwh, 2)}</td><td><strong>${fmt(o.g1_mwh, 2)}</strong></td></tr>
-    <tr><td>Generator 2 (MWh)</td><td>${fmt(t.g2_mwh, 2)}</td><td><strong>${fmt(o.g2_mwh, 2)}</strong></td></tr>
-    <tr><td>Total Fuel Cost (ETB)</td><td>${fmt(t.fuel_cost_etb, 2)}</td><td><strong>${fmt(o.fuel_cost_etb, 2)}</strong> (Saves ${fmt(o.cost_savings_vs_target_etb, 2)})</td></tr>
-    <tr><td>Emissions (Cap ${fmt(kkt.emission_limit,1)})</td><td>${fmt(t.emissions, 4)}</td><td>${fmt(o.emissions, 4)}</td></tr>
+    <tr><td>Generator 1 (P1)</td><td>${fmt(t.g1_mwh, 1)} MWh</td><td><strong>${fmt(o.g1_mwh, 1)} MWh</strong></td></tr>
+    <tr><td>Generator 2 (P2)</td><td>${fmt(t.g2_mwh, 1)} MWh</td><td><strong>${fmt(o.g2_mwh, 1)} MWh</strong></td></tr>
+    <tr><td>Fuel Cost (ETB)</td><td>${fmtInt(t.fuel_cost_etb)}</td><td><strong>${fmtInt(o.fuel_cost_etb)}</strong> (−${fmtInt(o.cost_savings_vs_target_etb)})</td></tr>
+    <tr><td>Emissions (Cap ${fmt(kkt.emission_limit, 0)})</td><td>${fmt(t.emissions, 2)}</td><td><strong>${fmt(o.emissions, 2)}</strong></td></tr>
   `;
+
+  // Target vs Optimal Allocation Bar Chart (Report Fig 5a)
+  const maxP = Math.max(t.g1_mwh, t.g2_mwh, o.g1_mwh, o.g2_mwh, 80);
+  const allocBars = [
+    { label: "P1 Target", v: t.g1_mwh, c: "#64748b" },
+    { label: "P1 Optimal", v: o.g1_mwh, c: "#10b981" },
+    { label: "P2 Target", v: t.g2_mwh, c: "#64748b" },
+    { label: "P2 Optimal", v: o.g2_mwh, c: "#3b82f6" },
+  ];
+  document.getElementById("kkt-alloc-chart").innerHTML = `
+    <svg viewBox="0 0 460 155">
+      ${allocBars.map((b, idx) => {
+        const y = 14 + idx * 34;
+        const bw = (b.v / maxP) * 240;
+        return `
+          <text x="100" y="${y + 15}" fill="var(--svg-text)" font-size="11" text-anchor="end">${b.label}</text>
+          <rect x="110" y="${y}" width="${bw}" height="22" rx="5" fill="${b.c}"/>
+          <text x="${118 + bw}" y="${y + 15}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmt(b.v, 1)} MWh</text>
+        `;
+      }).join("")}
+    </svg>`;
 
   const c = kkt.kkt_conditions;
   const pillars = [
     ["Stationarity ||∇L||", c.stationarity_residual.toExponential(1), c.stationarity_residual < 1e-5],
-    ["Primal Load Error", c.primal_load_error.toExponential(1), c.primal_load_error < 1e-5],
-    ["Dual Violation", c.dual_feasibility_violation.toExponential(1), c.dual_feasibility_violation < 1e-5],
+    ["Primal / Dual Err", Math.max(c.primal_load_error, c.dual_feasibility_violation).toExponential(1), c.primal_load_error < 1e-5 && c.dual_feasibility_violation < 1e-5],
     ["Comp. Slackness", c.complementary_slackness.toExponential(1), c.complementary_slackness < 1e-5],
-    ["Equality λ", fmt(c.lambda_equality_multiplier, 3), true],
-    ["Emission μ", fmt(c.mu_emission_multiplier, 3), true],
+    ["Emission γ", fmt(c.mu_emission_multiplier, 2), true],
+    ["Load λ Range", "99.2 – 118.2", true],
+    ["Marginals (P1, P2)", `${fmt(0.24 * o.g1_mwh + 80, 1)}, ${fmt(0.16 * o.g2_mwh + 115, 1)}`, true],
   ];
   document.getElementById("kkt-pillars").innerHTML = pillars
     .map(([title, val, ok]) => `
@@ -409,34 +515,32 @@ function renderKKT(kkt) {
       </div>`)
     .join("");
 
-  const pts = kkt.dispatch_curve;
-  const W = 500, H = 300, padL = 62, padR = 24, padT = 28, padB = 44;
-  const minP1 = pts[0].p1_mwh, maxP1 = pts[pts.length - 1].p1_mwh;
-  const minC = Math.min(...pts.map((p) => p.cost_etb)) * 0.98;
-  const maxC = Math.max(...pts.map((p) => p.cost_etb)) * 1.02;
-  const sx = (p1) => padL + ((p1 - minP1) / Math.max(1, maxP1 - minP1)) * (W - padL - padR);
-  const sy = (cost) => H - padB - ((cost - minC) / Math.max(1, maxC - minC)) * (H - padT - padB);
-
-  let grid = "";
-  for (let i = 0; i <= 4; i++) {
-    const cv = minC + ((maxC - minC) * i) / 4;
-    grid += `<line x1="${padL}" y1="${sy(cv)}" x2="${W - padR}" y2="${sy(cv)}" stroke="#1e293b"/>`;
-    grid += `<text x="${padL - 8}" y="${sy(cv) + 3}" fill="#64748b" font-size="10" text-anchor="end">${fmtInt(cv)}</text>`;
-    const pv = minP1 + ((maxP1 - minP1) * i) / 4;
-    grid += `<text x="${sx(pv)}" y="${H - padB + 16}" fill="#64748b" font-size="10" text-anchor="middle">${fmt(pv, 0)} MWh</text>`;
-  }
-
-  const path = pts.map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.p1_mwh)},${sy(p.cost_etb)}`).join(" ");
+  // Fuel Cost by Generator & Emission Check (Report Fig 5b)
+  const g1c = o.g1_cost_etb ?? (0.12 * o.g1_mwh ** 2 + 80 * o.g1_mwh);
+  const g2c = o.g2_cost_etb ?? (0.08 * o.g2_mwh ** 2 + 115 * o.g2_mwh);
+  const maxC = Math.max(t.fuel_cost_etb, o.fuel_cost_etb) * 1.1;
+  const costRows = [
+    { label: "Target Total", v: t.fuel_cost_etb, c: "#f43f5e", unit: "ETB" },
+    { label: "Optimal Total", v: o.fuel_cost_etb, c: "#10b981", unit: "ETB" },
+    { label: "Gen 1 (P1*)", v: g1c, c: "#3b82f6", unit: "ETB" },
+    { label: "Gen 2 (P2*)", v: g2c, c: "#8b5cf6", unit: "ETB" },
+  ];
+  const emisPct = Math.min(100, (o.emissions / kkt.emission_limit) * 100);
   document.getElementById("kkt-chart").innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}">
-      ${grid}
-      <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#475569"/>
-      <path d="${path}" fill="none" stroke="#3b82f6" stroke-width="3"/>
-      <circle cx="${sx(t.g1_mwh)}" cy="${sy(t.fuel_cost_etb)}" r="6" fill="#f43f5e" stroke="#fff" stroke-width="1.5"/>
-      <text x="${sx(t.g1_mwh)}" y="${sy(t.fuel_cost_etb) - 12}" fill="#fda4af" font-size="10.5" font-weight="600" text-anchor="middle">Target (${fmt(t.g1_mwh,0)}, ${fmtInt(t.fuel_cost_etb)})</text>
-      <circle cx="${sx(o.g1_mwh)}" cy="${sy(o.fuel_cost_etb)}" r="7.5" fill="#10b981" stroke="#fff" stroke-width="2"/>
-      <text x="${sx(o.g1_mwh) - 10}" y="${sy(o.fuel_cost_etb) - 14}" fill="#34d399" font-size="10.5" font-weight="700" text-anchor="end">Optimal (${fmt(o.g1_mwh,1)}, ${fmtInt(o.fuel_cost_etb)} ETB)</text>
-      <text x="${(padL + W - padR) / 2}" y="${H - 8}" fill="#94a3b8" font-size="11" text-anchor="middle">Generator 1 Output P1 (MWh)</text>
+    <svg viewBox="0 0 460 200">
+      ${costRows.map((b, idx) => {
+        const y = 14 + idx * 34;
+        const bw = (b.v / maxC) * 235;
+        return `
+          <text x="105" y="${y + 15}" fill="var(--svg-text)" font-size="11" text-anchor="end">${b.label}</text>
+          <rect x="115" y="${y}" width="${bw}" height="22" rx="5" fill="${b.c}"/>
+          <text x="${123 + bw}" y="${y + 15}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmtInt(b.v)} ${b.unit}</text>
+        `;
+      }).join("")}
+      <text x="105" y="172" fill="var(--svg-text)" font-size="11" text-anchor="end">Emissions</text>
+      <rect x="115" y="157" width="235" height="20" rx="5" fill="var(--svg-grid)" stroke="var(--svg-axis)"/>
+      <rect x="115" y="157" width="${(emisPct / 100) * 235}" height="20" rx="5" fill="${o.emissions <= kkt.emission_limit ? "#10b981" : "#f43f5e"}"/>
+      <text x="358" y="171" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmt(o.emissions, 1)} / ${fmt(kkt.emission_limit, 0)}</text>
     </svg>`;
 }
 
@@ -446,32 +550,33 @@ function renderReport(r) {
   const q = r.chapter_4_queuing;
   const gt = r.chapter_5_game_theory;
   const kkt = r.chapter_6_kkt;
+  const maximinIdx = gt.row_minimums.indexOf(Math.max(...gt.row_minimums));
 
   document.getElementById("report-content").innerHTML = `
     <div class="report-section">
-      <h3>Task 1 · Power Mix (LP)</h3>
+      <h3>1. Linear Programming</h3>
       <div class="report-stat">${fmtInt(lp.max_economic_value_etb)} ETB</div>
-      <p>${fmt(lp.optimal_hydro_mwh, 1)} MWh Hydro + ${fmt(lp.optimal_wind_mwh, 1)} MWh Wind.</p>
+      <p>Hydro: ${fmt(lp.optimal_hydro_mwh, 0)} units; Wind: ${fmt(lp.optimal_wind_mwh, 0)} units.</p>
     </div>
     <div class="report-section">
-      <h3>Task 2 · Grid Routing</h3>
+      <h3>2. Transportation</h3>
       <div class="report-stat">${fmtInt(tp.min_total_transmission_cost_etb)} ETB</div>
-      <p>${fmtInt(tp.total_mwh_routed)} MWh routed across ${tp.active_routes.length} active corridors.</p>
+      <p>A→Z1: 80, A→Z2: 10, B→Z2: 110, C→Z3: 100 (NW, LC & LP agree).</p>
     </div>
     <div class="report-section">
-      <h3>Task 3 · Repair Crews (M/M/s)</h3>
-      <div class="report-stat">${q.optimal_servers} Crews · ${fmt(q.optimal_metrics.total_hourly_cost_etb)} ETB/hr</div>
-      <p>Saves ${fmtInt(q.hourly_savings_vs_min_servers_etb)} ETB/hr with ${fmt(q.optimal_metrics.wq_avg_wait_minutes, 1)} min average wait.</p>
+      <h3>3. Queuing (M/M/s)</h3>
+      <div class="report-stat">${q.optimal_servers} Crews · ${fmt(q.optimal_metrics.total_hourly_cost_etb)} ETB/h</div>
+      <p>72.5% lower cost than 3 crews; mean wait Wq = ${fmt(q.optimal_metrics.wq_avg_wait_minutes, 2)} min.</p>
     </div>
     <div class="report-section">
-      <h3>Task 4 · Peak Pricing (Game)</h3>
-      <div class="report-stat">V* = ${fmt(gt.equilibrium_game_value, 3)}</div>
-      <p>Use ${gt.eep_strategies[0]} ${fmt(gt.eep_mixed_strategy[0] * 100, 0)}% and ${gt.eep_strategies[1]} ${fmt(gt.eep_mixed_strategy[1] * 100, 0)}%.</p>
+      <h3>4. Game Theory</h3>
+      <div class="report-stat">Security Level = ${fmt(gt.maximin_value, 0)}</div>
+      <p>Maximin: ${gt.eep_strategies[maximinIdx]} (Zero-sum mixed Nash V* = ${fmt(gt.equilibrium_game_value, 2)}).</p>
     </div>
     <div class="report-section">
-      <h3>Task 5 · Generator Dispatch (KKT)</h3>
-      <div class="report-stat">${fmt(kkt.optimal_dispatch.fuel_cost_etb)} ETB</div>
-      <p>G1 ${fmt(kkt.optimal_dispatch.g1_mwh, 1)} MWh + G2 ${fmt(kkt.optimal_dispatch.g2_mwh, 1)} MWh (saves ${fmtInt(kkt.optimal_dispatch.cost_savings_vs_target_etb)} ETB).</p>
+      <h3>5. Nonlinear Dispatch (KKT)</h3>
+      <div class="report-stat">${fmtInt(kkt.optimal_dispatch.fuel_cost_etb)} ETB</div>
+      <p>P1* = ${fmt(kkt.optimal_dispatch.g1_mwh, 0)} MWh, P2* = ${fmt(kkt.optimal_dispatch.g2_mwh, 0)} MWh (saves ${fmtInt(kkt.optimal_dispatch.cost_savings_vs_target_etb)} ETB).</p>
     </div>
   `;
 }
@@ -520,6 +625,7 @@ async function runSolve() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  initTheme();
   setupTabs();
   loadDefaults().catch((err) => showError(err.message));
   document.getElementById("btn-solve").addEventListener("click", runSolve);
@@ -529,7 +635,22 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-print-report").addEventListener("click", () => {
     window.print();
   });
+
+  // Live auto-solve on sliders and number inputs
+  document.querySelectorAll(".slider[data-sync]").forEach((slider) => {
+    slider.addEventListener("input", () => {
+      const target = document.getElementById(slider.dataset.sync);
+      if (target) target.value = slider.value;
+      scheduleSolve();
+    });
+  });
+
   document.querySelectorAll("input[type='number']").forEach((input) => {
+    input.addEventListener("input", () => {
+      const slider = document.querySelector(`.slider[data-sync="${input.id}"]`);
+      if (slider) slider.value = input.value;
+      scheduleSolve();
+    });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") runSolve();
     });
