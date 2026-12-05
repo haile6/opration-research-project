@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EEP Grid Optimizer</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+        </div>
+        <div>
+          <h1>EEP Grid Optimizer</h1>
+          <p class="subtitle">5 Optimization Tasks</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="status-pill" class="status-pill status-ready">
+          <span class="pulse-dot"></span>
+          <span id="status-text">Ready</span>
+        </div>
+        <button id="btn-reset" class="btn btn-secondary" type="button">Reset</button>
+        <button id="btn-solve" class="btn btn-primary" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          Run All
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs-bar" aria-label="Optimization Tasks">
+    <div class="tabs-inner">
+      <button class="tab-btn active" data-tab="overview">All Tasks</button>
+      <button class="tab-btn" data-tab="lp">1. Power Mix</button>
+      <button class="tab-btn" data-tab="tp">2. Grid Routing</button>
+      <button class="tab-btn" data-tab="queue">3. Repair Crews</button>
+      <button class="tab-btn" data-tab="game">4. Peak Pricing</button>
+      <button class="tab-btn" data-tab="kkt">5. Generator Dispatch</button>
+      <button class="tab-btn" data-tab="report">Summary</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div id="error-banner" class="error-banner hidden"></div>
+
+    <!-- ALL TASKS OVERVIEW -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="tasks-grid">
+        <article class="task-card accent-emerald" data-jump="lp" tabindex="0">
+          <div class="task-head">
+            <span class="task-num">Task 1 · Power Mix</span>
+            <span class="task-status">Optimal</span>
+          </div>
+          <div class="task-value" id="kpi-lp-val">—</div>
+          <div class="task-meta" id="kpi-lp-mix">—</div>
+          <div class="task-foot">
+            <span class="task-tag">Linear Program</span>
+            <span class="task-open">Open →</span>
+          </div>
+        </article>
+
+        <article class="task-card accent-blue" data-jump="tp" tabindex="0">
+          <div class="task-head">
+            <span class="task-num">Task 2 · Grid Routing</span>
+            <span class="task-status">Balanced</span>
+          </div>
+          <div class="task-value" id="kpi-tp-val">—</div>
+          <div class="task-meta" id="kpi-tp-sub">—</div>
+          <div class="task-foot">
+            <span class="task-tag">Transportation</span>
+            <span class="task-open">Open →</span>
+          </div>
+        </article>
+
+        <article class="task-card accent-amber" data-jump="queue" tabindex="0">
+          <div class="task-head">
+            <span class="task-num">Task 3 · Repair Crews</span>
+            <span class="task-status" id="kpi-q-badge">M/M/s</span>
+          </div>
+          <div class="task-value" id="kpi-q-val">—</div>
+          <div class="task-meta" id="kpi-q-sub">—</div>
+          <div class="task-foot">
+            <span class="task-tag">Queuing</span>
+            <span class="task-open">Open →</span>
+          </div>
+        </article>
+
+        <article class="task-card accent-purple" data-jump="game" tabindex="0">
+          <div class="task-head">
+            <span class="task-num">Task 4 · Peak Pricing</span>
+            <span class="task-status">Nash Eq.</span>
+          </div>
+          <div class="task-value" id="kpi-gt-val">—</div>
+          <div class="task-meta" id="kpi-gt-sub">—</div>
+          <div class="task-foot">
+            <span class="task-tag">Game Theory</span>
+            <span class="task-open">Open →</span>
+          </div>
+        </article>
+
+        <article class="task-card accent-rose" data-jump="kkt" tabindex="0">
+          <div class="task-head">
+            <span class="task-num">Task 5 · Dispatch</span>
+            <span class="task-status" id="kpi-kkt-badge">Verified</span>
+          </div>
+          <div class="task-value" id="kpi-kkt-val">—</div>
+          <div class="task-meta" id="kpi-kkt-sub">—</div>
+          <div class="task-foot">
+            <span class="task-tag">KKT Nonlinear</span>
+            <span class="task-open">Open →</span>
+          </div>
+        </article>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>Power Routing</h2>
+            <button class="link-btn" data-jump="tp" type="button">Details →</button>
+          </div>
+          <div id="overview-tp-preview" class="svg-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Crew Cost Curve</h2>
+            <button class="link-btn" data-jump="queue" type="button">Details →</button>
+          </div>
+          <div id="overview-q-preview" class="svg-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TASK 1: LP -->
+    <section id="tab-lp" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>Inputs</h2>
+            <span class="kpi-badge badge-emerald">Maximize Value</span>
+          </div>
+          <div class="form-grid">
+            <label>Hydro (ETB/MWh)
+              <input id="lp-hydro-val" type="number" step="50" />
+            </label>
+            <label>Wind (ETB/MWh)
+              <input id="lp-wind-val" type="number" step="50" />
+            </label>
+            <label>Turbine Limit (hrs)
+              <input id="lp-turbine-cap" type="number" step="5" />
+            </label>
+            <label>Corridor Limit (MWh)
+              <input id="lp-corridor-cap" type="number" step="10" />
+            </label>
+          </div>
+          <div class="highlight-box" id="lp-insight-box">—</div>
+          <h3>Constraints</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Resource</th>
+                  <th>Used / Limit</th>
+                  <th>Slack</th>
+                  <th>Status</th>
+                  <th>Shadow Price</th>
+                </tr>
+              </thead>
+              <tbody id="lp-constraints-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Feasible Region</h2>
+          </div>
+          <div id="lp-chart" class="svg-box"></div>
+          <div class="table-wrap mt-1">
+            <table>
+              <thead>
+                <tr>
+                  <th>Point</th>
+                  <th>Hydro</th>
+                  <th>Wind</th>
+                  <th>Value (ETB)</th>
+                </tr>
+              </thead>
+              <tbody id="lp-corners-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TASK 2: TRANSPORTATION -->
+    <section id="tab-tp" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>Routing Map</h2>
+            <span class="kpi-badge badge-blue">300 MWh</span>
+          </div>
+          <div id="tp-network-chart" class="svg-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Dispatch Matrix</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Plant \ Zone</th>
+                  <th>Zone 1</th>
+                  <th>Zone 2</th>
+                  <th>Zone 3</th>
+                  <th>Supply</th>
+                </tr>
+              </thead>
+              <tbody id="tp-matrix-body"></tbody>
+            </table>
+          </div>
+          <h3>Active Routes</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>From</th>
+                  <th>To</th>
+                  <th>MWh</th>
+                  <th>Unit</th>
+                  <th>Cost</th>
+                </tr>
+              </thead>
+              <tbody id="tp-routes-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TASK 3: QUEUING -->
+    <section id="tab-queue" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>Crew Parameters</h2>
+            <span class="kpi-badge badge-amber">M/M/s</span>
+          </div>
+          <div class="form-grid">
+            <label>Faults / hr (λ)
+              <input id="q-lambda" type="number" step="0.5" min="0.5" />
+            </label>
+            <label>Repairs / hr (μ)
+              <input id="q-mu" type="number" step="0.5" min="0.5" />
+            </label>
+            <label>Crew Wage (ETB/hr)
+              <input id="q-wage" type="number" step="25" min="0" />
+            </label>
+            <label>Downtime Cost (ETB/hr)
+              <input id="q-penalty" type="number" step="100" min="0" />
+            </label>
+          </div>
+          <div class="highlight-box mt-1" id="q-summary-box">—</div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Cost vs. Crews</h2>
+          </div>
+          <div id="q-chart" class="svg-box"></div>
+        </div>
+      </div>
+      <div class="card mt-1">
+        <div class="card-head">
+          <h2>Crew Comparison</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Crews</th>
+                <th>Usage</th>
+                <th>Wait %</th>
+                <th>Queue</th>
+                <th>System</th>
+                <th>Wait (min)</th>
+                <th>Total (min)</th>
+                <th>Crew Cost</th>
+                <th>Downtime</th>
+                <th>Total (ETB/hr)</th>
+              </tr>
+            </thead>
+            <tbody id="q-sweep-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TASK 4: GAME THEORY -->
+    <section id="tab-game" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>Payoff Matrix</h2>
+            <span class="kpi-badge badge-purple">2×2 Game</span>
+          </div>
+          <div class="form-grid">
+            <label>Flat × Constant
+              <input id="gt-00" type="number" step="0.5" />
+            </label>
+            <label>Flat × Load Shift
+              <input id="gt-01" type="number" step="0.5" />
+            </label>
+            <label>Dynamic × Constant
+              <input id="gt-10" type="number" step="0.5" />
+            </label>
+            <label>Dynamic × Load Shift
+              <input id="gt-11" type="number" step="0.5" />
+            </label>
+          </div>
+          <div id="gt-matrix-visual" class="mt-1"></div>
+          <div class="highlight-box mt-1" id="gt-summary-box">—</div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Optimal Strategy Mix</h2>
+          </div>
+          <div id="gt-bars" class="gt-bars"></div>
+          <h3>Game Value</h3>
+          <div id="gt-value-chart" class="svg-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TASK 5: KKT -->
+    <section id="tab-kkt" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>Dispatch Limits</h2>
+            <span class="kpi-badge badge-rose">KKT</span>
+          </div>
+          <div class="form-grid">
+            <label>Total Load (MWh)
+              <input id="kkt-load" type="number" step="5" min="40" max="160" />
+            </label>
+            <label>Emission Cap
+              <input id="kkt-emis" type="number" step="1" min="20" max="100" />
+            </label>
+          </div>
+          <h3>Target vs. Optimal</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Target (55/45)</th>
+                  <th>Optimal</th>
+                </tr>
+              </thead>
+              <tbody id="kkt-compare-body"></tbody>
+            </table>
+          </div>
+          <h3>KKT Checks</h3>
+          <div id="kkt-pillars" class="kkt-pillars"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Fuel Cost Curve</h2>
+          </div>
+          <div id="kkt-chart" class="svg-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUMMARY TAB -->
+    <section id="tab-report" class="tab-panel">
+      <div class="card report-card">
+        <div class="card-head">
+          <h2>All Tasks Summary</h2>
+          <button id="btn-print-report" class="btn btn-primary" type="button">Print / PDF</button>
+        </div>
+        <div id="report-content" class="report-content"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
