@@ -66,7 +66,7 @@ class EEPDashboardHandler(SimpleHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8050) -> None:
+def run_server(host: str = "0.0.0.0", port: int = 8050) -> None:
     os.chdir(BASE_DIR)
     server = ThreadingHTTPServer((host, port), EEPDashboardHandler)
     print(f"EEP Grid Optimization Dashboard running at http://{host}:{port}")
@@ -78,5 +78,6 @@ def run_server(host: str = "127.0.0.1", port: int = 8050) -> None:
 
 
 if __name__ == "__main__":
+    host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8050"))
-    run_server(port=port)
+    run_server(host=host, port=port)

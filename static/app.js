@@ -141,11 +141,6 @@ function renderOverview(r) {
 }
 
 function renderLP(lp) {
-  const binding = lp.constraints.find((c) => c.binding);
-  document.getElementById("lp-insight-box").innerHTML = binding
-    ? `<strong>Bottleneck:</strong> ${binding.name.replaceAll("_", " ")} (+<strong>${fmt(binding.shadow_price_etb, 2)} ETB</strong> per extra unit)`
-    : `All limits have spare capacity.`;
-
   document.getElementById("lp-constraints-body").innerHTML = lp.constraints
     .map((c) => `
       <tr>
@@ -276,17 +271,31 @@ function renderTP(tp) {
     { method: "Least-Cost", total_cost_etb: tp.min_total_transmission_cost_etb },
     { method: "Exact LP (HiGHS)", total_cost_etb: tp.min_total_transmission_cost_etb },
   ];
-  const maxM = Math.max(...methods.map((m) => m.total_cost_etb), 1) * 1.15;
+  const maxM = Math.max(...methods.map((m) => m.total_cost_etb), 1) * 1.18;
   const colors = ["#60a5fa", "#34d399", "#2563eb"];
+  const mW = 460, mH = 195, mPadL = 52, mPadR = 20, mPadT = 24, mPadB = 38;
+  const mPlotH = mH - mPadT - mPadB;
+  const mColW = (mW - mPadL - mPadR) / methods.length;
+  let mGrid = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (maxM * i) / 3;
+    const y = mH - mPadB - (v / maxM) * mPlotH;
+    mGrid += `<line x1="${mPadL}" y1="${y}" x2="${mW - mPadR}" y2="${y}" stroke="var(--svg-grid)"/>`;
+    mGrid += `<text x="${mPadL - 6}" y="${y + 3}" fill="var(--svg-text)" font-size="9.5" text-anchor="end">${fmtInt(v)}</text>`;
+  }
   document.getElementById("tp-methods-chart").innerHTML = `
-    <svg viewBox="0 0 460 135">
+    <svg viewBox="0 0 ${mW} ${mH}">
+      ${mGrid}
+      <line x1="${mPadL}" y1="${mH - mPadB}" x2="${mW - mPadR}" y2="${mH - mPadB}" stroke="var(--svg-axis)"/>
       ${methods.map((m, idx) => {
-        const y = 18 + idx * 38;
-        const bw = (m.total_cost_etb / maxM) * 230;
+        const bh = (m.total_cost_etb / maxM) * mPlotH;
+        const bw = Math.min(58, mColW * 0.52);
+        const bx = mPadL + idx * mColW + (mColW - bw) / 2;
+        const by = mH - mPadB - bh;
         return `
-          <text x="135" y="${y + 16}" fill="var(--svg-text)" font-size="11" text-anchor="end">${m.method}</text>
-          <rect x="145" y="${y}" width="${bw}" height="24" rx="6" fill="${colors[idx % colors.length]}"/>
-          <text x="${153 + bw}" y="${y + 16}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmtInt(m.total_cost_etb)} ETB</text>
+          <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${colors[idx % colors.length]}"/>
+          <text x="${bx + bw / 2}" y="${by - 6}" fill="var(--svg-strong)" font-size="10.5" font-weight="700" text-anchor="middle">${fmtInt(m.total_cost_etb)} ETB</text>
+          <text x="${bx + bw / 2}" y="${mH - mPadB + 16}" fill="var(--svg-text)" font-size="10.5" text-anchor="middle">${m.method}</text>
         `;
       }).join("")}
     </svg>`;
@@ -364,15 +373,6 @@ function buildQueuingWaitSvg(q) {
 }
 
 function renderQueuing(q) {
-  const opt = q.optimal_metrics;
-  const pctSave = q.baseline_metrics.total_hourly_cost_etb > 0
-    ? (q.hourly_savings_vs_min_servers_etb / q.baseline_metrics.total_hourly_cost_etb) * 100
-    : 0;
-  document.getElementById("q-summary-box").innerHTML = `
-    <strong>Optimal: s* = ${q.optimal_servers} Crews</strong> · <strong>${fmt(opt.total_hourly_cost_etb)} ETB/h</strong>
-    (−${fmt(pctSave, 1)}% vs s=${q.min_stable_servers}) · Wq = ${fmt(opt.wq_avg_wait_minutes, 2)} min · ρ = ${fmt(opt.utilization_rho, 2)}
-  `;
-
   document.getElementById("q-sweep-body").innerHTML = q.server_sweep
     .map((r) => `<tr class="${r.servers_s === q.optimal_servers ? "row-highlight" : ""}">
       <td>${r.servers_s} ${r.servers_s === q.optimal_servers ? "★" : ""}</td>
@@ -425,12 +425,6 @@ function renderGameTheory(gt) {
     </div>
   `;
 
-  document.getElementById("gt-summary-box").innerHTML = `
-    <strong>Maximin: ${gt.eep_strategies[maximinIdx]} (${fmt(gt.maximin_value, 0)})</strong> ·
-    Minimax ${fmt(gt.minimax_value, 0)} ·
-    ${gt.has_saddle_point ? "Saddle Point" : `Mixed Nash V* = ${fmt(gt.equilibrium_game_value, 2)}`}
-  `;
-
   const bars = [
     { label: `EEP: ${gt.eep_strategies[0]}`, pct: gt.eep_mixed_strategy[0] * 100 },
     { label: `EEP: ${gt.eep_strategies[1]}`, pct: gt.eep_mixed_strategy[1] * 100 },
@@ -452,15 +446,29 @@ function renderGameTheory(gt) {
     { label: "Minimax Ceiling", v: gt.minimax_value, c: "#8b5cf6" },
   ];
   const chartMaxV = Math.max(...vals.map((x) => x.v), 7.5);
+  const gW = 440, gH = 185, gPadL = 40, gPadR = 20, gPadT = 24, gPadB = 34;
+  const gPlotH = gH - gPadT - gPadB;
+  const gColW = (gW - gPadL - gPadR) / vals.length;
+  let gGrid = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (chartMaxV * i) / 3;
+    const y = gH - gPadB - (v / chartMaxV) * gPlotH;
+    gGrid += `<line x1="${gPadL}" y1="${y}" x2="${gW - gPadR}" y2="${y}" stroke="var(--svg-grid)"/>`;
+    gGrid += `<text x="${gPadL - 6}" y="${y + 3}" fill="var(--svg-text)" font-size="9.5" text-anchor="end">${fmt(v, 1)}</text>`;
+  }
   document.getElementById("gt-value-chart").innerHTML = `
-    <svg viewBox="0 0 440 130">
+    <svg viewBox="0 0 ${gW} ${gH}">
+      ${gGrid}
+      <line x1="${gPadL}" y1="${gH - gPadB}" x2="${gW - gPadR}" y2="${gH - gPadB}" stroke="var(--svg-axis)"/>
       ${vals.map((item, idx) => {
-        const y = 20 + idx * 36;
-        const bw = (item.v / chartMaxV) * 240;
+        const bh = (item.v / chartMaxV) * gPlotH;
+        const bw = Math.min(56, gColW * 0.5);
+        const bx = gPadL + idx * gColW + (gColW - bw) / 2;
+        const by = gH - gPadB - bh;
         return `
-          <text x="115" y="${y + 15}" fill="var(--svg-text)" font-size="11" text-anchor="end">${item.label}</text>
-          <rect x="125" y="${y}" width="${bw}" height="22" rx="6" fill="${item.c}"/>
-          <text x="${132 + bw}" y="${y + 15}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmt(item.v, 3)}</text>
+          <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${item.c}"/>
+          <text x="${bx + bw / 2}" y="${by - 6}" fill="var(--svg-strong)" font-size="10.5" font-weight="700" text-anchor="middle">${fmt(item.v, 2)}</text>
+          <text x="${bx + bw / 2}" y="${gH - gPadB + 16}" fill="var(--svg-text)" font-size="10.5" text-anchor="middle">${item.label}</text>
         `;
       }).join("")}
     </svg>`;
@@ -476,23 +484,37 @@ function renderKKT(kkt) {
     <tr><td>Emissions (Cap ${fmt(kkt.emission_limit, 0)})</td><td>${fmt(t.emissions, 2)}</td><td><strong>${fmt(o.emissions, 2)}</strong></td></tr>
   `;
 
-  // Target vs Optimal Allocation Bar Chart (Report Fig 5a)
-  const maxP = Math.max(t.g1_mwh, t.g2_mwh, o.g1_mwh, o.g2_mwh, 80);
+  // Target vs Optimal Allocation Vertical Bar Chart (Report Fig 5a)
+  const maxP = Math.max(t.g1_mwh, t.g2_mwh, o.g1_mwh, o.g2_mwh, 80) * 1.15;
   const allocBars = [
     { label: "P1 Target", v: t.g1_mwh, c: "#64748b" },
     { label: "P1 Optimal", v: o.g1_mwh, c: "#10b981" },
     { label: "P2 Target", v: t.g2_mwh, c: "#64748b" },
     { label: "P2 Optimal", v: o.g2_mwh, c: "#3b82f6" },
   ];
+  const aW = 460, aH = 195, aPadL = 42, aPadR = 16, aPadT = 24, aPadB = 34;
+  const aPlotH = aH - aPadT - aPadB;
+  const aColW = (aW - aPadL - aPadR) / allocBars.length;
+  let aGrid = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (maxP * i) / 3;
+    const y = aH - aPadB - (v / maxP) * aPlotH;
+    aGrid += `<line x1="${aPadL}" y1="${y}" x2="${aW - aPadR}" y2="${y}" stroke="var(--svg-grid)"/>`;
+    aGrid += `<text x="${aPadL - 6}" y="${y + 3}" fill="var(--svg-text)" font-size="9.5" text-anchor="end">${fmtInt(v)}</text>`;
+  }
   document.getElementById("kkt-alloc-chart").innerHTML = `
-    <svg viewBox="0 0 460 155">
+    <svg viewBox="0 0 ${aW} ${aH}">
+      ${aGrid}
+      <line x1="${aPadL}" y1="${aH - aPadB}" x2="${aW - aPadR}" y2="${aH - aPadB}" stroke="var(--svg-axis)"/>
       ${allocBars.map((b, idx) => {
-        const y = 14 + idx * 34;
-        const bw = (b.v / maxP) * 240;
+        const bh = (b.v / maxP) * aPlotH;
+        const bw = Math.min(52, aColW * 0.54);
+        const bx = aPadL + idx * aColW + (aColW - bw) / 2;
+        const by = aH - aPadB - bh;
         return `
-          <text x="100" y="${y + 15}" fill="var(--svg-text)" font-size="11" text-anchor="end">${b.label}</text>
-          <rect x="110" y="${y}" width="${bw}" height="22" rx="5" fill="${b.c}"/>
-          <text x="${118 + bw}" y="${y + 15}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmt(b.v, 1)} MWh</text>
+          <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${b.c}"/>
+          <text x="${bx + bw / 2}" y="${by - 6}" fill="var(--svg-strong)" font-size="10.5" font-weight="700" text-anchor="middle">${fmt(b.v, 0)} MWh</text>
+          <text x="${bx + bw / 2}" y="${aH - aPadB + 16}" fill="var(--svg-text)" font-size="10.5" text-anchor="middle">${b.label}</text>
         `;
       }).join("")}
     </svg>`;
@@ -515,32 +537,46 @@ function renderKKT(kkt) {
       </div>`)
     .join("");
 
-  // Fuel Cost by Generator & Emission Check (Report Fig 5b)
+  // Fuel Cost by Generator (Vertical Bars) & Emission Check (Report Fig 5b)
   const g1c = o.g1_cost_etb ?? (0.12 * o.g1_mwh ** 2 + 80 * o.g1_mwh);
   const g2c = o.g2_cost_etb ?? (0.08 * o.g2_mwh ** 2 + 115 * o.g2_mwh);
-  const maxC = Math.max(t.fuel_cost_etb, o.fuel_cost_etb) * 1.1;
+  const maxC = Math.max(t.fuel_cost_etb, o.fuel_cost_etb) * 1.18;
   const costRows = [
-    { label: "Target Total", v: t.fuel_cost_etb, c: "#f43f5e", unit: "ETB" },
-    { label: "Optimal Total", v: o.fuel_cost_etb, c: "#10b981", unit: "ETB" },
-    { label: "Gen 1 (P1*)", v: g1c, c: "#3b82f6", unit: "ETB" },
-    { label: "Gen 2 (P2*)", v: g2c, c: "#8b5cf6", unit: "ETB" },
+    { label: "Target", v: t.fuel_cost_etb, c: "#f43f5e" },
+    { label: "Optimal", v: o.fuel_cost_etb, c: "#10b981" },
+    { label: "Gen 1", v: g1c, c: "#3b82f6" },
+    { label: "Gen 2", v: g2c, c: "#8b5cf6" },
   ];
+  const cW = 460, cH = 225, cPadL = 52, cPadR = 16, cPadT = 22, cPadB = 72;
+  const cPlotH = cH - cPadT - cPadB;
+  const cColW = (cW - cPadL - cPadR) / costRows.length;
+  let cGrid = "";
+  for (let i = 0; i <= 3; i++) {
+    const v = (maxC * i) / 3;
+    const y = cH - cPadB - (v / maxC) * cPlotH;
+    cGrid += `<line x1="${cPadL}" y1="${y}" x2="${cW - cPadR}" y2="${y}" stroke="var(--svg-grid)"/>`;
+    cGrid += `<text x="${cPadL - 6}" y="${y + 3}" fill="var(--svg-text)" font-size="9.5" text-anchor="end">${fmtInt(v)}</text>`;
+  }
   const emisPct = Math.min(100, (o.emissions / kkt.emission_limit) * 100);
   document.getElementById("kkt-chart").innerHTML = `
-    <svg viewBox="0 0 460 200">
+    <svg viewBox="0 0 ${cW} ${cH}">
+      ${cGrid}
+      <line x1="${cPadL}" y1="${cH - cPadB}" x2="${cW - cPadR}" y2="${cH - cPadB}" stroke="var(--svg-axis)"/>
       ${costRows.map((b, idx) => {
-        const y = 14 + idx * 34;
-        const bw = (b.v / maxC) * 235;
+        const bh = (b.v / maxC) * cPlotH;
+        const bw = Math.min(52, cColW * 0.54);
+        const bx = cPadL + idx * cColW + (cColW - bw) / 2;
+        const by = cH - cPadB - bh;
         return `
-          <text x="105" y="${y + 15}" fill="var(--svg-text)" font-size="11" text-anchor="end">${b.label}</text>
-          <rect x="115" y="${y}" width="${bw}" height="22" rx="5" fill="${b.c}"/>
-          <text x="${123 + bw}" y="${y + 15}" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmtInt(b.v)} ${b.unit}</text>
+          <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${b.c}"/>
+          <text x="${bx + bw / 2}" y="${by - 6}" fill="var(--svg-strong)" font-size="10" font-weight="700" text-anchor="middle">${fmtInt(b.v)}</text>
+          <text x="${bx + bw / 2}" y="${cH - cPadB + 15}" fill="var(--svg-text)" font-size="10.5" text-anchor="middle">${b.label}</text>
         `;
       }).join("")}
-      <text x="105" y="172" fill="var(--svg-text)" font-size="11" text-anchor="end">Emissions</text>
-      <rect x="115" y="157" width="235" height="20" rx="5" fill="var(--svg-grid)" stroke="var(--svg-axis)"/>
-      <rect x="115" y="157" width="${(emisPct / 100) * 235}" height="20" rx="5" fill="${o.emissions <= kkt.emission_limit ? "#10b981" : "#f43f5e"}"/>
-      <text x="358" y="171" fill="var(--svg-strong)" font-size="11" font-weight="700">${fmt(o.emissions, 1)} / ${fmt(kkt.emission_limit, 0)}</text>
+      <text x="${cPadL}" y="${cH - 22}" fill="var(--svg-text)" font-size="10.5" font-weight="600">Emissions</text>
+      <rect x="${cPadL + 72}" y="${cH - 35}" width="250" height="18" rx="5" fill="var(--svg-grid)" stroke="var(--svg-axis)"/>
+      <rect x="${cPadL + 72}" y="${cH - 35}" width="${(emisPct / 100) * 250}" height="18" rx="5" fill="${o.emissions <= kkt.emission_limit ? "#10b981" : "#f43f5e"}"/>
+      <text x="${cPadL + 330}" y="${cH - 22}" fill="var(--svg-strong)" font-size="10.5" font-weight="700">${fmt(o.emissions, 1)} / ${fmt(kkt.emission_limit, 0)}</text>
     </svg>`;
 }
 
@@ -550,33 +586,27 @@ function renderReport(r) {
   const q = r.chapter_4_queuing;
   const gt = r.chapter_5_game_theory;
   const kkt = r.chapter_6_kkt;
-  const maximinIdx = gt.row_minimums.indexOf(Math.max(...gt.row_minimums));
 
   document.getElementById("report-content").innerHTML = `
     <div class="report-section">
       <h3>1. Linear Programming</h3>
       <div class="report-stat">${fmtInt(lp.max_economic_value_etb)} ETB</div>
-      <p>Hydro: ${fmt(lp.optimal_hydro_mwh, 0)} units; Wind: ${fmt(lp.optimal_wind_mwh, 0)} units.</p>
     </div>
     <div class="report-section">
       <h3>2. Transportation</h3>
       <div class="report-stat">${fmtInt(tp.min_total_transmission_cost_etb)} ETB</div>
-      <p>A→Z1: 80, A→Z2: 10, B→Z2: 110, C→Z3: 100 (NW, LC & LP agree).</p>
     </div>
     <div class="report-section">
       <h3>3. Queuing (M/M/s)</h3>
       <div class="report-stat">${q.optimal_servers} Crews · ${fmt(q.optimal_metrics.total_hourly_cost_etb)} ETB/h</div>
-      <p>72.5% lower cost than 3 crews; mean wait Wq = ${fmt(q.optimal_metrics.wq_avg_wait_minutes, 2)} min.</p>
     </div>
     <div class="report-section">
       <h3>4. Game Theory</h3>
       <div class="report-stat">Security Level = ${fmt(gt.maximin_value, 0)}</div>
-      <p>Maximin: ${gt.eep_strategies[maximinIdx]} (Zero-sum mixed Nash V* = ${fmt(gt.equilibrium_game_value, 2)}).</p>
     </div>
     <div class="report-section">
       <h3>5. Nonlinear Dispatch (KKT)</h3>
       <div class="report-stat">${fmtInt(kkt.optimal_dispatch.fuel_cost_etb)} ETB</div>
-      <p>P1* = ${fmt(kkt.optimal_dispatch.g1_mwh, 0)} MWh, P2* = ${fmt(kkt.optimal_dispatch.g2_mwh, 0)} MWh (saves ${fmtInt(kkt.optimal_dispatch.cost_savings_vs_target_etb)} ETB).</p>
     </div>
   `;
 }
